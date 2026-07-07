@@ -11,3 +11,16 @@ body {
   background-color: #f8fafc; /* Slate 50 background for a clean light layout */
   color: #0f172a; /* Slate 900 */
 }
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 1.5s infinite linear;
+}

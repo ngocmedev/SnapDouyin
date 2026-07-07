@@ -288,6 +288,12 @@ app.get("/api/download", async (req, res) => {
       return res.status(mediaRes.status).send(`Không thể kết nối đến máy chủ lưu trữ: ${mediaRes.statusText}`);
     }
 
+    // Forward the Content-Length header to the client for tracking download progress
+    const contentLength = mediaRes.headers.get('content-length');
+    if (contentLength && type !== 'audio') {
+      res.setHeader('Content-Length', contentLength);
+    }
+
     // Clean title to use as clean filename
     let cleanTitle = (typeof title === 'string' ? title : 'douyin_media')
       .replace(/[\/\\?%*:|"<>\s]/g, '_')

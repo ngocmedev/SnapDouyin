@@ -54,6 +54,24 @@ export default function App() {
   const [copiedMain, setCopiedMain] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [selectedImages, setSelectedImages] = useState<number[]>([]);
+  const [dlProgress, setDlProgress] = useState<{
+    active: boolean;
+    title: string;
+    type: 'video' | 'audio' | 'image';
+    progress: number;
+    loadedBytes: number;
+  }>({
+    active: false,
+    title: "",
+    type: 'video',
+    progress: 0,
+    loadedBytes: 0
+  });
+
+  // Reset selected images when new data is parsed
+  useEffect(() => {
+    setSelectedImages([]);
+  }, [videoData]);
 
   // Reset selected images when new video/slideshow data is loaded
   useEffect(() => {
@@ -206,6 +224,74 @@ export default function App() {
     return `/api/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(getCleanTitle(title))}&type=${type}`;
   };
 
+  // Helper to trigger download with progress tracking
+  const triggerDownload = async (mediaUrl: string, title: string, type: 'video' | 'audio' | 'image') => {
+    const cleanTitle = getCleanTitle(title);
+    const proxyUrl = getProxyDownloadUrl(mediaUrl, title, type);
+    
+    setDlProgress({
+      active: true,
+      title: cleanTitle,
+      type,
+      progress: 0,
+      loadedBytes: 0
+    });
+    
+    try {
+      const response = await fetch(proxyUrl);
+      if (!response.ok) {
+        throw new Error(`Tải xuống thất bại với mã lỗi: ${response.status}`);
+      }
+      
+      const contentLengthHeader = response.headers.get('Content-Length');
+      const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
+      
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error("Không thể khởi tạo luồng dữ liệu.");
+      }
+      
+      const chunks: Uint8Array[] = [];
+      let loadedBytes = 0;
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        chunks.push(value);
+        loadedBytes += value.length;
+        
+        const percent = totalBytes > 0 ? Math.round((loadedBytes / totalBytes) * 100) : -1;
+        
+        setDlProgress(prev => ({
+          ...prev,
+          progress: percent,
+          loadedBytes
+        }));
+      }
+      
+      const blob = new Blob(chunks, {
+        type: type === 'audio' ? 'audio/mpeg' : type === 'image' ? response.headers.get('Content-Type') || 'image/jpeg' : 'video/mp4'
+      });
+      
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      const ext = type === 'audio' ? 'mp3' : type === 'image' ? 'jpg' : 'mp4';
+      a.download = `${cleanTitle}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      
+      URL.revokeObjectURL(blobUrl);
+    } catch (err: any) {
+      console.error("Lỗi khi tải file:", err);
+      alert(`Không thể tải file: ${err.message || err}`);
+    } finally {
+      setDlProgress(prev => ({ ...prev, active: false }));
+    }
+  };
+
   // Helper to toggle image selection
   const toggleSelectImage = (idx: number) => {
     setSelectedImages((prev) => {
@@ -227,26 +313,19 @@ export default function App() {
     }
   };
 
-  // Helper to download only the selected images (or all if none selected)
-  const downloadSelectedImages = () => {
+  // Helper to download only the selected images sequentially with progress tracking
+  const downloadSelectedImages = async () => {
     if (!videoData || !videoData.images || videoData.images.length === 0) return;
     
-    // Fallback to all images if none are explicitly selected
     const targets = selectedImages.length > 0 
       ? selectedImages 
       : videoData.images.map((_, idx) => idx);
 
-    targets.forEach((idx, order) => {
+    for (let order = 0; order < targets.length; order++) {
+      const idx = targets[order];
       const imgUrl = videoData.images![idx];
-      setTimeout(() => {
-        const a = document.createElement("a");
-        a.href = getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image');
-        a.download = `${getCleanTitle(videoData.title)}_image_${idx + 1}.jpg`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      }, order * 400); // 400ms delay to prevent browser block
-    });
+      await triggerDownload(imgUrl, `${videoData.title}_${idx + 1}`, 'image');
+    }
   };
 
   return (
@@ -276,7 +355,7 @@ export default function App() {
             className="text-3xl font-bold font-display tracking-tight text-slate-900"
             id="app_title"
           >
-            Tải Video <span className="text-rose-500">Douyin</span>
+            Tải Video <span className="text-rose-500">Douyin & TikTok</span>
           </motion.h1>
 
           <motion.p
@@ -286,7 +365,7 @@ export default function App() {
             className="text-sm text-slate-500 mt-2 max-w-sm mx-auto"
             id="app_subtitle"
           >
-            Tải video không logo (watermark), chất lượng gốc, dễ dàng dán liên kết để lưu về cả điện thoại và máy tính.
+            Tải video không logo (watermark), chất lượng gốc từ Douyin và TikTok, dễ dàng lưu về cả điện thoại và máy tính.
           </motion.p>
         </header>
 
@@ -300,7 +379,7 @@ export default function App() {
         >
           <div className="space-y-4">
             <label htmlFor="url-input" className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Dán liên kết video Douyin
+              Dán liên kết video Douyin hoặc TikTok
             </label>
 
             <div className="relative">
@@ -312,7 +391,7 @@ export default function App() {
                 id="url-input"
                 rows={3}
                 className="w-full pl-11 pr-4 py-3 bg-slate-50 hover:bg-slate-50/80 focus:bg-white rounded-2xl border border-slate-100 focus:border-rose-300 focus:ring-4 focus:ring-rose-500/10 outline-none text-slate-700 placeholder-slate-400 text-sm transition-all resize-none"
-                placeholder="Dán liên kết (Ví dụ: https://v.douyin.com/...) hoặc toàn bộ đoạn văn bản chia sẻ từ ứng dụng Douyin"
+                placeholder="Dán liên kết (Ví dụ: https://v.douyin.com/... hoặc https://www.tiktok.com/...) hoặc toàn bộ đoạn văn bản chia sẻ từ ứng dụng"
                 value={inputUrl}
                 onChange={(e) => setInputUrl(e.target.value)}
               />
@@ -481,15 +560,16 @@ export default function App() {
 
                           {/* Action Hover Controls */}
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-2 opacity-0 group-hover:opacity-100 transition-opacity flex justify-end gap-1.5 z-10">
-                            <a 
-                              href={getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image')}
-                              download
-                              onClick={(e) => e.stopPropagation()}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerDownload(imgUrl, `${videoData.title}_${idx + 1}`, 'image');
+                              }}
                               className="p-1.5 bg-white text-rose-500 rounded-lg hover:bg-rose-50 shadow transition-colors"
                               title="Tải ảnh này về"
                             >
                               <Download className="w-3.5 h-3.5" />
-                            </a>
+                            </button>
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -573,28 +653,26 @@ export default function App() {
                   </button>
                 ) : (
                   /* HIGH QUALITY NO WATERMARK (PRIMARY CTA) */
-                  <a
-                    href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'video')}
+                  <button
+                    onClick={() => triggerDownload(videoData.nwmVideoUrl, videoData.title, 'video')}
                     className="w-full py-4 px-5 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-rose-100 hover:shadow-lg active:scale-[0.99]"
-                    download
                     id="btn_download_no_watermark"
                   >
                     <Download className="w-5 h-5" />
                     Tải video không có Watermark (HD)
-                  </a>
+                  </button>
                 )}
 
                 {/* DOWNLOAD AUDIO MP3 */}
                 {videoData.nwmVideoUrl && (
-                  <a
-                    href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'audio')}
+                  <button
+                    onClick={() => triggerDownload(videoData.nwmVideoUrl, videoData.title, 'audio')}
                     className="w-full py-3.5 px-5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-emerald-100 hover:shadow-lg active:scale-[0.99]"
-                    download
                     id="btn_download_mp3"
                   >
                     <Music className="w-5 h-5" />
                     Tải nhạc nền MP3
-                  </a>
+                  </button>
                 )}
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -780,18 +858,91 @@ export default function App() {
           <div className="bg-slate-100/50 rounded-2xl p-4 text-left border border-slate-100 space-y-2">
             <h4 className="font-bold text-slate-600 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-rose-500" />
-              Cách lấy link Douyin trên điện thoại:
+              Cách lấy link video trên điện thoại:
             </h4>
             <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-500">
-              <li>Mở ứng dụng <strong>Douyin (抖音)</strong> và chọn video cần tải.</li>
+              <li>Mở ứng dụng <strong>Douyin (抖音)</strong> hoặc <strong>TikTok</strong> và chọn video cần tải.</li>
               <li>Chạm vào nút <strong>Chia sẻ (Share)</strong> ở góc phải màn hình.</li>
               <li>Chọn biểu tượng <strong>Sao chép liên kết (Copy Link)</strong>.</li>
               <li>Mở ứng dụng này lên, bấm dán liên kết và chọn tải về.</li>
             </ol>
           </div>
 
-          <p>© {new Date().getFullYear()} Tải Video Douyin - Bảo mật, an toàn, hoàn toàn miễn phí.</p>
+          <p>© {new Date().getFullYear()} Tải Video Douyin & TikTok - Bảo mật, an toàn, hoàn toàn miễn phí.</p>
         </footer>
+
+        {/* Download Progress Overlay */}
+        <AnimatePresence>
+          {dlProgress.active && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+              id="download_progress_backdrop"
+            >
+              <motion.div
+                initial={{ scale: 0.95, y: 10 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 10 }}
+                className="bg-white rounded-3xl p-6 shadow-xl border border-slate-100 max-w-sm w-full space-y-4 text-center animate-in fade-in-50 zoom-in-95 duration-200"
+              >
+                <div className="relative inline-flex items-center justify-center p-3.5 bg-rose-50 text-rose-500 rounded-2xl">
+                  {dlProgress.type === 'audio' ? (
+                    <Music className="w-7 h-7 animate-pulse" />
+                  ) : dlProgress.type === 'image' ? (
+                    <Download className="w-7 h-7 animate-bounce" />
+                  ) : (
+                    <Video className="w-7 h-7 animate-pulse" />
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-800 truncate">
+                    {dlProgress.type === 'audio' 
+                      ? "Đang chuyển đổi & tải nhạc..." 
+                      : dlProgress.type === 'image' 
+                        ? "Đang tải hình ảnh..." 
+                        : "Đang tải video..."
+                    }
+                  </h4>
+                  <p className="text-xs text-slate-400 truncate max-w-full px-4">
+                    {dlProgress.title}
+                  </p>
+                </div>
+
+                {/* Progress Bar */}
+                <div className="space-y-2">
+                  <div className="relative w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    {dlProgress.progress >= 0 ? (
+                      <motion.div
+                        className="absolute left-0 top-0 bottom-0 bg-rose-500 rounded-full"
+                        initial={{ width: "0%" }}
+                        animate={{ width: `${dlProgress.progress}%` }}
+                        transition={{ duration: 0.1 }}
+                      />
+                    ) : (
+                      <div className="absolute left-0 top-0 bottom-0 bg-rose-500 rounded-full w-1/3 animate-shimmer" style={{
+                        backgroundImage: "linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent)"
+                      }} />
+                    )}
+                  </div>
+                  
+                  <div className="flex justify-between items-center text-[10px] font-semibold text-slate-500">
+                    <span>{(dlProgress.loadedBytes / (1024 * 1024)).toFixed(2)} MB</span>
+                    <span>
+                      {dlProgress.progress >= 0 ? `${dlProgress.progress}%` : "Đang xử lý..."}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-400 italic">
+                  Vui lòng không đóng trình duyệt lúc này.
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
       </main>
     </div>
