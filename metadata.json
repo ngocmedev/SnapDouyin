@@ -1,0 +1,6 @@
+{
+  "name": "Tải Video Douyin",
+  "description": "Ứng dụng tải video Douyin chất lượng cao, không logo (watermark), hỗ trợ lưu nhanh về thiết bị điện thoại và máy tính.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
