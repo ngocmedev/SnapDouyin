@@ -39,6 +39,7 @@ interface DouyinVideoData {
   wmVideoUrl: string;
   author: Author;
   statistics: Statistics;
+  images?: string[];
   timestamp?: number;
   originalUrl?: string;
 }
@@ -195,8 +196,24 @@ export default function App() {
   };
 
   // Helper for direct trigger download via proxy
-  const getProxyDownloadUrl = (videoUrl: string, title: string, type: 'video' | 'audio' = 'video') => {
+  const getProxyDownloadUrl = (videoUrl: string, title: string, type: 'video' | 'audio' | 'image' = 'video') => {
     return `/api/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(getCleanTitle(title))}&type=${type}`;
+  };
+
+  // Helper to download all images sequentially
+  const downloadAllImages = () => {
+    if (videoData && videoData.images && videoData.images.length > 0) {
+      videoData.images.forEach((imgUrl, index) => {
+        setTimeout(() => {
+          const a = document.createElement("a");
+          a.href = getProxyDownloadUrl(imgUrl, `${videoData.title}_${index + 1}`, 'image');
+          a.download = `${getCleanTitle(videoData.title)}_image_${index + 1}.jpg`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }, index * 400); // 400ms delay to prevent browser block
+      });
+    }
   };
 
   return (
@@ -379,30 +396,88 @@ export default function App() {
                 {videoData.title}
               </p>
 
-              {/* Cover & Live Preview Button */}
-              <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 group shadow-sm border border-slate-100">
-                <img
-                  src={videoData.cover}
-                  alt="Video Cover"
-                  className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-500"
-                  referrerPolicy="no-referrer"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+              {/* Slideshow Photo Grid / Preview or Cover Preview */}
+              {videoData.images && videoData.images.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Danh sách hình ảnh ({videoData.images.length} ảnh)
+                    </span>
+                    <button
+                      onClick={downloadAllImages}
+                      className="text-xs font-semibold text-rose-500 hover:text-rose-600 flex items-center gap-1 bg-rose-50 px-2.5 py-1.5 rounded-lg transition-colors border border-rose-100/50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Tải tất cả ảnh
+                    </button>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {videoData.images.slice(0, 6).map((imgUrl, idx) => (
+                      <div key={idx} className="relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border border-slate-100 shadow-sm">
+                        <img 
+                          src={imgUrl} 
+                          alt={`Slide ${idx + 1}`} 
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                          <a 
+                            href={getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image')}
+                            download
+                            className="p-2 bg-white text-rose-500 rounded-full hover:bg-rose-50 shadow transition-transform transform translate-y-2 group-hover:translate-y-0"
+                            title="Tải ảnh này về"
+                          >
+                            <Download className="w-4 h-4" />
+                          </a>
+                          <button
+                            onClick={() => copyToClipboard(imgUrl, false)}
+                            className="p-2 bg-white text-slate-600 rounded-full hover:bg-slate-50 shadow transition-transform transform translate-y-2 group-hover:translate-y-0 delay-75"
+                            title="Sao chép link ảnh"
+                          >
+                            <Copy className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <span className="absolute bottom-2 left-2 text-[10px] font-bold text-white bg-black/50 px-1.5 py-0.5 rounded">
+                          {idx + 1}
+                        </span>
+                      </div>
+                    ))}
+                    
+                    {videoData.images.length > 6 && (
+                      <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-800 text-white flex flex-col items-center justify-center border border-slate-150 shadow-sm">
+                        <span className="text-xl font-bold">+{videoData.images.length - 6}</span>
+                        <span className="text-[10px] text-slate-300 font-medium">ảnh khác</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Cover & Live Preview Button (Video Mode) */
+                <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 group shadow-sm border border-slate-100">
+                  <img
+                    src={videoData.cover}
+                    alt="Video Cover"
+                    className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-500"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
 
-                {/* Live Preview Overlay Button */}
-                <button
-                  onClick={() => setIsPreviewOpen(true)}
-                  className="absolute inset-0 flex items-center justify-center group/play transition-all"
-                  aria-label="Xem trước video"
-                >
-                  <span className="p-4 bg-white/95 hover:bg-white text-rose-500 rounded-full shadow-lg transform group-hover/play:scale-110 transition-all flex items-center justify-center">
-                    <Play className="w-6 h-6 fill-rose-500" />
-                  </span>
-                  <span className="absolute bottom-3 left-3.5 text-xs text-white font-medium bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-lg">
-                    Chạm để xem thử video
-                  </span>
-                </button>
-              </div>
+                  {/* Live Preview Overlay Button */}
+                  <button
+                    onClick={() => setIsPreviewOpen(true)}
+                    className="absolute inset-0 flex items-center justify-center group/play transition-all"
+                    aria-label="Xem trước video"
+                  >
+                    <span className="p-4 bg-white/95 hover:bg-white text-rose-500 rounded-full shadow-lg transform group-hover/play:scale-110 transition-all flex items-center justify-center">
+                      <Play className="w-6 h-6 fill-rose-500" />
+                    </span>
+                    <span className="absolute bottom-3 left-3.5 text-xs text-white font-medium bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-lg">
+                      Chạm để xem thử video
+                    </span>
+                  </button>
+                </div>
+              )}
 
               {/* Statistics Row */}
               <div className="grid grid-cols-3 py-1 bg-slate-50/60 rounded-xl text-center">
@@ -425,27 +500,41 @@ export default function App() {
 
               {/* Action Buttons for download */}
               <div className="space-y-2.5 pt-1">
-                {/* HIGH QUALITY NO WATERMARK (PRIMARY CTA) */}
-                <a
-                  href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'video')}
-                  className="w-full py-4 px-5 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-rose-100 hover:shadow-lg active:scale-[0.99]"
-                  download
-                  id="btn_download_no_watermark"
-                >
-                  <Download className="w-5 h-5" />
-                  Tải video không có Watermark (HD)
-                </a>
+                {videoData.images && videoData.images.length > 0 ? (
+                  /* DOWNLOAD ALL IMAGES (PRIMARY CTA) */
+                  <button
+                    onClick={downloadAllImages}
+                    className="w-full py-4 px-5 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-rose-100 hover:shadow-lg active:scale-[0.99]"
+                    id="btn_download_all_images"
+                  >
+                    <Download className="w-5 h-5" />
+                    Tải tất cả {videoData.images.length} ảnh
+                  </button>
+                ) : (
+                  /* HIGH QUALITY NO WATERMARK (PRIMARY CTA) */
+                  <a
+                    href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'video')}
+                    className="w-full py-4 px-5 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-rose-100 hover:shadow-lg active:scale-[0.99]"
+                    download
+                    id="btn_download_no_watermark"
+                  >
+                    <Download className="w-5 h-5" />
+                    Tải video không có Watermark (HD)
+                  </a>
+                )}
 
                 {/* DOWNLOAD AUDIO MP3 */}
-                <a
-                  href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'audio')}
-                  className="w-full py-3.5 px-5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-emerald-100 hover:shadow-lg active:scale-[0.99]"
-                  download
-                  id="btn_download_mp3"
-                >
-                  <Music className="w-5 h-5" />
-                  Tải nhạc nền MP3
-                </a>
+                {videoData.nwmVideoUrl && (
+                  <a
+                    href={getProxyDownloadUrl(videoData.nwmVideoUrl, videoData.title, 'audio')}
+                    className="w-full py-3.5 px-5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-emerald-100 hover:shadow-lg active:scale-[0.99]"
+                    download
+                    id="btn_download_mp3"
+                  >
+                    <Music className="w-5 h-5" />
+                    Tải nhạc nền MP3
+                  </a>
+                )}
 
                 <div className="grid grid-cols-2 gap-2.5">
                   {/* COPY DOWNLOAD LINK */}

@@ -57,12 +57,17 @@ async function parseDouyinVideo(inputUrl: string) {
         const comments = videoData.statistics?.comment_count || videoData.statistics?.comments || 0;
         const shares = videoData.statistics?.share_count || videoData.statistics?.shares || 0;
 
-        if (nwmVideoUrl) {
+        let images: string[] = [];
+        if (videoData.images && Array.isArray(videoData.images)) {
+          images = videoData.images.map((img: any) => typeof img === 'string' ? img : img.url_list?.[0] || img.url || "").filter(Boolean);
+        }
+
+        if (nwmVideoUrl || images.length > 0) {
           return {
             title,
             cover,
-            nwmVideoUrl,
-            wmVideoUrl,
+            nwmVideoUrl: nwmVideoUrl || "",
+            wmVideoUrl: wmVideoUrl || "",
             author: {
               name: authorName,
               avatar: authorAvatar
@@ -71,7 +76,8 @@ async function parseDouyinVideo(inputUrl: string) {
               likes,
               comments,
               shares
-            }
+            },
+            images
           };
         }
       }
@@ -122,6 +128,12 @@ async function parseDouyinVideo(inputUrl: string) {
     const wmVideoUrl = item.video?.play_addr?.url_list?.[0] || "";
     const nwmVideoUrl = wmVideoUrl ? wmVideoUrl.replace('/playwm/', '/play/') : "";
 
+    // Extract images if it is a slideshow
+    let images: string[] = [];
+    if (item.images && Array.isArray(item.images)) {
+      images = item.images.map((img: any) => img.url_list?.[0] || "").filter(Boolean);
+    }
+
     const authorName = item.author?.nickname || "Douyin Creator";
     const authorAvatar = item.author?.avatar_thumb?.url_list?.[0] || "";
 
@@ -129,15 +141,15 @@ async function parseDouyinVideo(inputUrl: string) {
     const comments = item.statistics?.comment_count || 0;
     const shares = item.statistics?.share_count || 0;
 
-    if (!nwmVideoUrl) {
-      throw new Error("Không tìm thấy liên kết video không có watermark.");
+    if (!nwmVideoUrl && images.length === 0) {
+      throw new Error("Không tìm thấy liên kết video hoặc hình ảnh hợp lệ.");
     }
 
     return {
       title,
       cover,
-      nwmVideoUrl,
-      wmVideoUrl,
+      nwmVideoUrl: nwmVideoUrl || "",
+      wmVideoUrl: wmVideoUrl || "",
       author: {
         name: authorName,
         avatar: authorAvatar
@@ -146,7 +158,8 @@ async function parseDouyinVideo(inputUrl: string) {
         likes,
         comments,
         shares
-      }
+      },
+      images
     };
   } catch (err: any) {
     throw new Error(err.message || "Không thể tải thông tin video.");
@@ -192,6 +205,14 @@ async function parseTikTokVideo(inputUrl: string) {
     const nwmVideoUrl = item.video?.playAddr || "";
     const wmVideoUrl = item.video?.downloadAddr || "";
 
+    // Extract images if it is a slideshow
+    let images: string[] = [];
+    if (item.imagePost && item.imagePost.images && Array.isArray(item.imagePost.images)) {
+      images = item.imagePost.images.map((img: any) => {
+        return img.displayImage?.urlList?.[0] || img.imageURL?.urlList?.[0] || img.imageURL?.url_list?.[0] || "";
+      }).filter(Boolean);
+    }
+
     const authorName = item.author?.nickname || item.author?.uniqueId || "TikTok Creator";
     const authorAvatar = item.author?.avatarThumb || "";
 
@@ -199,15 +220,15 @@ async function parseTikTokVideo(inputUrl: string) {
     const comments = item.stats?.commentCount || 0;
     const shares = item.stats?.shareCount || 0;
 
-    if (!nwmVideoUrl) {
-      throw new Error("Không tìm thấy liên kết video không có watermark.");
+    if (!nwmVideoUrl && images.length === 0) {
+      throw new Error("Không tìm thấy liên kết video hoặc hình ảnh hợp lệ.");
     }
 
     return {
       title,
       cover,
-      nwmVideoUrl,
-      wmVideoUrl,
+      nwmVideoUrl: nwmVideoUrl || "",
+      wmVideoUrl: wmVideoUrl || "",
       author: {
         name: authorName,
         avatar: authorAvatar
@@ -216,7 +237,8 @@ async function parseTikTokVideo(inputUrl: string) {
         likes,
         comments,
         shares
-      }
+      },
+      images
     };
   } catch (err: any) {
     throw new Error(err.message || "Không thể tải thông tin video TikTok.");
@@ -299,6 +321,18 @@ app.get("/api/download", async (req, res) => {
           .pipe(res, { end: true });
       } else {
         res.status(500).send("Luồng tải âm thanh trống.");
+      }
+    } else if (type === 'image') {
+      const contentType = mediaRes.headers.get('content-type') || 'image/jpeg';
+      // Set headers for Image download
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(cleanTitle)}.jpg"`);
+      res.setHeader('Content-Type', contentType);
+
+      if (mediaRes.body) {
+        const nodeStream = Readable.fromWeb(mediaRes.body as any);
+        nodeStream.pipe(res);
+      } else {
+        res.status(500).send("Luồng tải ảnh trống.");
       }
     } else {
       // Set headers to force file attachment download in browser for MP4
