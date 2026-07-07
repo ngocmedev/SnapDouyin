@@ -53,6 +53,12 @@ export default function App() {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [copiedMain, setCopiedMain] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [selectedImages, setSelectedImages] = useState<number[]>([]);
+
+  // Reset selected images when new video/slideshow data is loaded
+  useEffect(() => {
+    setSelectedImages([]);
+  }, [videoData]);
 
   // Load download history from localStorage
   useEffect(() => {
@@ -200,20 +206,47 @@ export default function App() {
     return `/api/download?url=${encodeURIComponent(videoUrl)}&title=${encodeURIComponent(getCleanTitle(title))}&type=${type}`;
   };
 
-  // Helper to download all images sequentially
-  const downloadAllImages = () => {
-    if (videoData && videoData.images && videoData.images.length > 0) {
-      videoData.images.forEach((imgUrl, index) => {
-        setTimeout(() => {
-          const a = document.createElement("a");
-          a.href = getProxyDownloadUrl(imgUrl, `${videoData.title}_${index + 1}`, 'image');
-          a.download = `${getCleanTitle(videoData.title)}_image_${index + 1}.jpg`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        }, index * 400); // 400ms delay to prevent browser block
-      });
+  // Helper to toggle image selection
+  const toggleSelectImage = (idx: number) => {
+    setSelectedImages((prev) => {
+      if (prev.includes(idx)) {
+        return prev.filter((i) => i !== idx);
+      } else {
+        return [...prev, idx];
+      }
+    });
+  };
+
+  // Helper to select/deselect all images
+  const toggleSelectAll = () => {
+    if (!videoData || !videoData.images) return;
+    if (selectedImages.length === videoData.images.length) {
+      setSelectedImages([]);
+    } else {
+      setSelectedImages(videoData.images.map((_, idx) => idx));
     }
+  };
+
+  // Helper to download only the selected images (or all if none selected)
+  const downloadSelectedImages = () => {
+    if (!videoData || !videoData.images || videoData.images.length === 0) return;
+    
+    // Fallback to all images if none are explicitly selected
+    const targets = selectedImages.length > 0 
+      ? selectedImages 
+      : videoData.images.map((_, idx) => idx);
+
+    targets.forEach((idx, order) => {
+      const imgUrl = videoData.images![idx];
+      setTimeout(() => {
+        const a = document.createElement("a");
+        a.href = getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image');
+        a.download = `${getCleanTitle(videoData.title)}_image_${idx + 1}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }, order * 400); // 400ms delay to prevent browser block
+    });
   };
 
   return (
@@ -403,53 +436,78 @@ export default function App() {
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Danh sách hình ảnh ({videoData.images.length} ảnh)
                     </span>
-                    <button
-                      onClick={downloadAllImages}
-                      className="text-xs font-semibold text-rose-500 hover:text-rose-600 flex items-center gap-1 bg-rose-50 px-2.5 py-1.5 rounded-lg transition-colors border border-rose-100/50"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Tải tất cả ảnh
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={toggleSelectAll}
+                        className="text-[10px] font-bold uppercase tracking-wider text-rose-500 hover:text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-lg transition-colors border border-rose-100/50"
+                      >
+                        {selectedImages.length === videoData.images.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+                      </button>
+                    </div>
                   </div>
                   
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {videoData.images.slice(0, 6).map((imgUrl, idx) => (
-                      <div key={idx} className="relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border border-slate-100 shadow-sm">
-                        <img 
-                          src={imgUrl} 
-                          alt={`Slide ${idx + 1}`} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                          <a 
-                            href={getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image')}
-                            download
-                            className="p-2 bg-white text-rose-500 rounded-full hover:bg-rose-50 shadow transition-transform transform translate-y-2 group-hover:translate-y-0"
-                            title="Tải ảnh này về"
-                          >
-                            <Download className="w-4 h-4" />
-                          </a>
-                          <button
-                            onClick={() => copyToClipboard(imgUrl, false)}
-                            className="p-2 bg-white text-slate-600 rounded-full hover:bg-slate-50 shadow transition-transform transform translate-y-2 group-hover:translate-y-0 delay-75"
-                            title="Sao chép link ảnh"
-                          >
-                            <Copy className="w-4 h-4" />
-                          </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1 select-none">
+                    {videoData.images.map((imgUrl, idx) => {
+                      const isSelected = selectedImages.includes(idx);
+                      return (
+                        <div 
+                          key={idx} 
+                          onClick={() => toggleSelectImage(idx)}
+                          className={`relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border cursor-pointer transition-all duration-200 ${
+                            isSelected 
+                              ? "ring-4 ring-rose-500 ring-offset-1 scale-[0.98] border-transparent shadow-md" 
+                              : "border-slate-100 hover:border-slate-300 shadow-sm"
+                          }`}
+                        >
+                          <img 
+                            src={imgUrl} 
+                            alt={`Slide ${idx + 1}`} 
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                          
+                          {/* Selection Checkbox Overlay */}
+                          <div className={`absolute top-2 right-2 w-5.5 h-5.5 rounded-full flex items-center justify-center border transition-all z-20 ${
+                            isSelected 
+                              ? "bg-rose-500 border-white text-white shadow-md scale-110" 
+                              : "bg-black/35 border-white/60 text-white/80 group-hover:bg-black/50"
+                          }`}>
+                            {isSelected ? (
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            ) : (
+                              <span className="w-1.5 h-1.5 rounded-full bg-white/40" />
+                            )}
+                          </div>
+
+                          {/* Action Hover Controls */}
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-2 opacity-0 group-hover:opacity-100 transition-opacity flex justify-end gap-1.5 z-10">
+                            <a 
+                              href={getProxyDownloadUrl(imgUrl, `${videoData.title}_${idx + 1}`, 'image')}
+                              download
+                              onClick={(e) => e.stopPropagation()}
+                              className="p-1.5 bg-white text-rose-500 rounded-lg hover:bg-rose-50 shadow transition-colors"
+                              title="Tải ảnh này về"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                copyToClipboard(imgUrl, false);
+                              }}
+                              className="p-1.5 bg-white text-slate-600 rounded-lg hover:bg-slate-50 shadow transition-colors"
+                              title="Sao chép link ảnh"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          
+                          <span className="absolute bottom-2 left-2 text-[10px] font-bold text-white bg-black/50 px-1.5 py-0.5 rounded z-10">
+                            {idx + 1}
+                          </span>
                         </div>
-                        <span className="absolute bottom-2 left-2 text-[10px] font-bold text-white bg-black/50 px-1.5 py-0.5 rounded">
-                          {idx + 1}
-                        </span>
-                      </div>
-                    ))}
-                    
-                    {videoData.images.length > 6 && (
-                      <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-800 text-white flex flex-col items-center justify-center border border-slate-150 shadow-sm">
-                        <span className="text-xl font-bold">+{videoData.images.length - 6}</span>
-                        <span className="text-[10px] text-slate-300 font-medium">ảnh khác</span>
-                      </div>
-                    )}
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
@@ -501,14 +559,17 @@ export default function App() {
               {/* Action Buttons for download */}
               <div className="space-y-2.5 pt-1">
                 {videoData.images && videoData.images.length > 0 ? (
-                  /* DOWNLOAD ALL IMAGES (PRIMARY CTA) */
+                  /* DOWNLOAD SELECTED IMAGES (PRIMARY CTA) */
                   <button
-                    onClick={downloadAllImages}
+                    onClick={downloadSelectedImages}
                     className="w-full py-4 px-5 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-rose-100 hover:shadow-lg active:scale-[0.99]"
-                    id="btn_download_all_images"
+                    id="btn_download_selected_images"
                   >
                     <Download className="w-5 h-5" />
-                    Tải tất cả {videoData.images.length} ảnh
+                    {selectedImages.length > 0 
+                      ? `Tải ${selectedImages.length} ảnh đã chọn` 
+                      : `Tải tất cả ${videoData.images.length} ảnh`
+                    }
                   </button>
                 ) : (
                   /* HIGH QUALITY NO WATERMARK (PRIMARY CTA) */
