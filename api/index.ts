@@ -1,13 +1,24 @@
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
 import { Readable } from "stream";
-import ffmpeg from "fluent-ffmpeg";
-import ffmpegPath from "ffmpeg-static";
 
-if (ffmpegPath) {
-  ffmpeg.setFfmpegPath(ffmpegPath);
+let ffmpeg: any = null;
+
+async function initFFmpeg() {
+  if (!process.env.VERCEL) {
+    try {
+      const { default: ff } = await import("fluent-ffmpeg");
+      const { default: ffPath } = await import("ffmpeg-static");
+      ffmpeg = ff;
+      if (ffPath) {
+        ffmpeg.setFfmpegPath(ffPath);
+      }
+    } catch (err) {
+      console.warn("FFmpeg not loaded dynamically:", err);
+    }
+  }
 }
+initFFmpeg();
 
 // Helper to extract clean URL from text
 function extractUrl(text: string): string | null {
@@ -265,6 +276,10 @@ app.get("/api/download", async (req, res) => {
     }
 
     if (type === 'audio') {
+      if (process.env.VERCEL || !ffmpeg) {
+        return res.status(400).send("Tính năng tải nhạc MP3 không khả dụng trên môi trường Vercel Serverless. Vui lòng tải video về hoặc chạy dự án ở local để tải nhạc.");
+      }
+
       // Set headers for MP3 download
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(cleanTitle)}.mp3"`);
       res.setHeader('Content-Type', 'audio/mpeg');
@@ -275,7 +290,7 @@ app.get("/api/download", async (req, res) => {
 
         ffmpeg(nodeStream)
           .toFormat('mp3')
-          .on('error', (err) => {
+          .on('error', (err: any) => {
             console.error("FFmpeg conversion error:", err);
             if (!res.headersSent) {
               res.status(500).send("Lỗi khi chuyển đổi định dạng âm thanh.");
@@ -308,6 +323,7 @@ async function bootstrap() {
   if (!process.env.VERCEL) {
     const PORT = 3000;
     if (process.env.NODE_ENV !== "production") {
+      const { createServer: createViteServer } = await import("vite");
       const vite = await createViteServer({
         server: { middlewareMode: true },
         appType: "spa",
