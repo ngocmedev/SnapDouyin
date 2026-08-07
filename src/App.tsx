@@ -228,7 +228,7 @@ export default function App() {
   const triggerDownload = async (mediaUrl: string, title: string, type: 'video' | 'audio' | 'image') => {
     const cleanTitle = getCleanTitle(title);
     const proxyUrl = getProxyDownloadUrl(mediaUrl, title, type);
-    
+
     setDlProgress({
       active: true,
       title: cleanTitle,
@@ -236,44 +236,44 @@ export default function App() {
       progress: 0,
       loadedBytes: 0
     });
-    
+
     try {
       const response = await fetch(proxyUrl);
       if (!response.ok) {
         throw new Error(`Tải xuống thất bại với mã lỗi: ${response.status}`);
       }
-      
+
       const contentLengthHeader = response.headers.get('Content-Length');
       const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
-      
+
       const reader = response.body?.getReader();
       if (!reader) {
         throw new Error("Không thể khởi tạo luồng dữ liệu.");
       }
-      
+
       const chunks: Uint8Array[] = [];
       let loadedBytes = 0;
-      
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        
+
         chunks.push(value);
         loadedBytes += value.length;
-        
+
         const percent = totalBytes > 0 ? Math.round((loadedBytes / totalBytes) * 100) : -1;
-        
+
         setDlProgress(prev => ({
           ...prev,
           progress: percent,
           loadedBytes
         }));
       }
-      
+
       const blob = new Blob(chunks, {
         type: type === 'audio' ? 'audio/mpeg' : type === 'image' ? response.headers.get('Content-Type') || 'image/jpeg' : 'video/mp4'
       });
-      
+
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
@@ -282,7 +282,7 @@ export default function App() {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      
+
       URL.revokeObjectURL(blobUrl);
     } catch (err: any) {
       console.error("Lỗi khi tải file:", err);
@@ -316,9 +316,9 @@ export default function App() {
   // Helper to download only the selected images sequentially with progress tracking
   const downloadSelectedImages = async () => {
     if (!videoData || !videoData.images || videoData.images.length === 0) return;
-    
-    const targets = selectedImages.length > 0 
-      ? selectedImages 
+
+    const targets = selectedImages.length > 0
+      ? selectedImages
       : videoData.images.map((_, idx) => idx);
 
     for (let order = 0; order < targets.length; order++) {
@@ -437,10 +437,10 @@ export default function App() {
               onClick={() => handleParse()}
               disabled={loading || !inputUrl.trim()}
               className={`w-full py-4 px-6 font-semibold text-sm rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 ${loading
-                  ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
-                  : !inputUrl.trim()
-                    ? "bg-rose-100 text-rose-400 cursor-not-allowed shadow-none"
-                    : "bg-rose-500 hover:bg-rose-600 text-white shadow-rose-200 hover:shadow-rose-300 transform active:scale-[0.98]"
+                ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
+                : !inputUrl.trim()
+                  ? "bg-rose-100 text-rose-400 cursor-not-allowed shadow-none"
+                  : "bg-rose-500 hover:bg-rose-600 text-white shadow-rose-200 hover:shadow-rose-300 transform active:scale-[0.98]"
                 }`}
               id="btn_submit_parse"
             >
@@ -452,7 +452,7 @@ export default function App() {
               ) : (
                 <>
                   <Sparkles className="w-5 h-5" />
-                  Phân tích video không logo
+                  Tải video không logo
                 </>
               )}
             </button>
@@ -524,33 +524,31 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1 select-none">
                     {videoData.images.map((imgUrl, idx) => {
                       const isSelected = selectedImages.includes(idx);
                       return (
-                        <div 
-                          key={idx} 
+                        <div
+                          key={idx}
                           onClick={() => toggleSelectImage(idx)}
-                          className={`relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border cursor-pointer transition-all duration-200 ${
-                            isSelected 
-                              ? "ring-4 ring-rose-500 ring-offset-1 scale-[0.98] border-transparent shadow-md" 
+                          className={`relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border cursor-pointer transition-all duration-200 ${isSelected
+                              ? "ring-4 ring-rose-500 ring-offset-1 scale-[0.98] border-transparent shadow-md"
                               : "border-slate-100 hover:border-slate-300 shadow-sm"
-                          }`}
+                            }`}
                         >
-                          <img 
-                            src={imgUrl} 
-                            alt={`Slide ${idx + 1}`} 
+                          <img
+                            src={imgUrl}
+                            alt={`Slide ${idx + 1}`}
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
-                          
+
                           {/* Selection Checkbox Overlay */}
-                          <div className={`absolute top-2 right-2 w-5.5 h-5.5 rounded-full flex items-center justify-center border transition-all z-20 ${
-                            isSelected 
-                              ? "bg-rose-500 border-white text-white shadow-md scale-110" 
+                          <div className={`absolute top-2 right-2 w-5.5 h-5.5 rounded-full flex items-center justify-center border transition-all z-20 ${isSelected
+                              ? "bg-rose-500 border-white text-white shadow-md scale-110"
                               : "bg-black/35 border-white/60 text-white/80 group-hover:bg-black/50"
-                          }`}>
+                            }`}>
                             {isSelected ? (
                               <Check className="w-3.5 h-3.5 stroke-[3]" />
                             ) : (
@@ -581,7 +579,7 @@ export default function App() {
                               <Copy className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                          
+
                           <span className="absolute bottom-2 left-2 text-[10px] font-bold text-white bg-black/50 px-1.5 py-0.5 rounded z-10">
                             {idx + 1}
                           </span>
@@ -646,8 +644,8 @@ export default function App() {
                     id="btn_download_selected_images"
                   >
                     <Download className="w-5 h-5" />
-                    {selectedImages.length > 0 
-                      ? `Tải ${selectedImages.length} ảnh đã chọn` 
+                    {selectedImages.length > 0
+                      ? `Tải ${selectedImages.length} ảnh đã chọn`
                       : `Tải tất cả ${videoData.images.length} ảnh`
                     }
                   </button>
@@ -899,10 +897,10 @@ export default function App() {
 
                 <div className="space-y-1">
                   <h4 className="text-sm font-bold text-slate-800 truncate">
-                    {dlProgress.type === 'audio' 
-                      ? "Đang chuyển đổi & tải nhạc..." 
-                      : dlProgress.type === 'image' 
-                        ? "Đang tải hình ảnh..." 
+                    {dlProgress.type === 'audio'
+                      ? "Đang chuyển đổi & tải nhạc..."
+                      : dlProgress.type === 'image'
+                        ? "Đang tải hình ảnh..."
                         : "Đang tải video..."
                     }
                   </h4>
@@ -927,7 +925,7 @@ export default function App() {
                       }} />
                     )}
                   </div>
-                  
+
                   <div className="flex justify-between items-center text-[10px] font-semibold text-slate-500">
                     <span>{(dlProgress.loadedBytes / (1024 * 1024)).toFixed(2)} MB</span>
                     <span>
