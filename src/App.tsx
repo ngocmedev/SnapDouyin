@@ -37,6 +37,7 @@ interface DouyinVideoData {
   cover: string;
   nwmVideoUrl: string;
   wmVideoUrl: string;
+  musicUrl?: string;
   author: Author;
   statistics: Statistics;
   images?: string[];
@@ -533,8 +534,8 @@ export default function App() {
                           key={idx}
                           onClick={() => toggleSelectImage(idx)}
                           className={`relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-100 group border cursor-pointer transition-all duration-200 ${isSelected
-                              ? "ring-4 ring-rose-500 ring-offset-1 scale-[0.98] border-transparent shadow-md"
-                              : "border-slate-100 hover:border-slate-300 shadow-sm"
+                            ? "ring-4 ring-rose-500 ring-offset-1 scale-[0.98] border-transparent shadow-md"
+                            : "border-slate-100 hover:border-slate-300 shadow-sm"
                             }`}
                         >
                           <img
@@ -546,8 +547,8 @@ export default function App() {
 
                           {/* Selection Checkbox Overlay */}
                           <div className={`absolute top-2 right-2 w-5.5 h-5.5 rounded-full flex items-center justify-center border transition-all z-20 ${isSelected
-                              ? "bg-rose-500 border-white text-white shadow-md scale-110"
-                              : "bg-black/35 border-white/60 text-white/80 group-hover:bg-black/50"
+                            ? "bg-rose-500 border-white text-white shadow-md scale-110"
+                            : "bg-black/35 border-white/60 text-white/80 group-hover:bg-black/50"
                             }`}>
                             {isSelected ? (
                               <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -662,9 +663,9 @@ export default function App() {
                 )}
 
                 {/* DOWNLOAD AUDIO MP3 */}
-                {videoData.nwmVideoUrl && (
+                {(videoData.musicUrl || videoData.nwmVideoUrl) && (
                   <button
-                    onClick={() => triggerDownload(videoData.nwmVideoUrl, videoData.title, 'audio')}
+                    onClick={() => triggerDownload(videoData.musicUrl || videoData.nwmVideoUrl, videoData.title, 'audio')}
                     className="w-full py-3.5 px-5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm rounded-2xl transition-all flex items-center justify-center gap-2 shadow-md shadow-emerald-100 hover:shadow-lg active:scale-[0.99]"
                     id="btn_download_mp3"
                   >

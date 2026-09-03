@@ -27,143 +27,209 @@ function extractUrl(text: string): string | null {
   return match ? match[0] : null;
 }
 
-// Robust Douyin Video Parser
-async function parseDouyinVideo(inputUrl: string) {
+// Extract Douyin item ID from short URL or long URL
+async function extractDouyinItemId(inputUrl: string): Promise<{ itemId: string | null; resolvedUrl: string }> {
   const url = extractUrl(inputUrl);
   if (!url) {
-    throw new Error("Không tìm thấy liên kết hợp lệ trong nội dung đã nhập.");
+    return { itemId: null, resolvedUrl: "" };
   }
 
-  // Attempt Strategy 1: Public open-source API (Johnserf-Seed/Tikhub-based public parser)
-  try {
-    const dwtfUrl = `https://api.douyin.wtf/api?url=${encodeURIComponent(url)}&minimal=true`;
-    const res = await fetch(dwtfUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1'
+  let targetUrl = url;
+
+  // Resolve short URL (v.douyin.com) by following redirect
+  if (targetUrl.includes("v.douyin.com") || targetUrl.includes("douyin.com/t/")) {
+    try {
+      const res = await fetch(targetUrl, {
+        method: "GET",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+        redirect: "manual",
+      });
+      const location = res.headers.get("location");
+      if (location) {
+        targetUrl = location;
       }
-    });
+    } catch (e: any) {
+      console.warn("Failed to resolve Douyin short url:", e.message);
+    }
+  }
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.status === 'success') {
-        const videoData = data.video_data || data;
-        const nwmVideoUrl = videoData.nwm_video_url_HQ || videoData.nwm_video_url || videoData.video || videoData.url;
-        const wmVideoUrl = videoData.wm_video_url || videoData.video_wm || videoData.wm_video;
-        const title = videoData.desc || videoData.title || "Douyin Video";
-        const cover = videoData.cover || videoData.dynamic_cover || videoData.cover_url;
-        const authorName = videoData.author?.nickname || videoData.author?.name || "Douyin Creator";
-        const authorAvatar = videoData.author?.avatar || videoData.author?.avatar_thumb || videoData.author?.avatar_url;
-        const likes = videoData.statistics?.digg_count || videoData.statistics?.likes || 0;
-        const comments = videoData.statistics?.comment_count || videoData.statistics?.comments || 0;
-        const shares = videoData.statistics?.share_count || videoData.statistics?.shares || 0;
+  // Extract numeric ID from patterns: /video/123, /note/123, modal_id=123, aweme_id=123, or 18-21 digit sequences
+  const idMatch =
+    targetUrl.match(/\/(?:video|note)\/(\d+)/) ||
+    targetUrl.match(/[?&](?:modal_id|aweme_id|item_id)=(\d+)/) ||
+    targetUrl.match(/(\d{18,21})/);
 
-        let images: string[] = [];
-        if (videoData.images && Array.isArray(videoData.images)) {
-          images = videoData.images.map((img: any) => typeof img === 'string' ? img : img.url_list?.[0] || img.url || "").filter(Boolean);
+  const itemId = idMatch ? idMatch[1] : null;
+  return { itemId, resolvedUrl: targetUrl };
+}
+
+// Robust Douyin Video Parser
+async function parseDouyinVideo(inputUrl: string) {
+  const { itemId, resolvedUrl } = await extractDouyinItemId(inputUrl);
+
+  if (itemId) {
+    // Strategy 1: Multi-endpoint Official Feed API (fastest, cleanest 1080p stream without watermark)
+    const endpoints = [
+      `https://api5-core-c-lf.amemv.com/aweme/v1/feed/?aweme_id=${itemId}`,
+      `https://api.amemv.com/aweme/v1/feed/?aweme_id=${itemId}`,
+      `https://aweme.snssdk.com/aweme/v1/feed/?aweme_id=${itemId}`,
+      `https://aweme-hl.snssdk.com/aweme/v1/feed/?aweme_id=${itemId}`,
+    ];
+
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(ep, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            "Accept": "application/json",
+          },
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (data && data.aweme_list && data.aweme_list.length > 0) {
+          const rawItem = data.aweme_list.find((it: any) => it.aweme_id === itemId) || data.aweme_list[0];
+          if (rawItem) {
+            const title = rawItem.desc || "Video Douyin";
+            const cover =
+              rawItem.video?.cover?.url_list?.[0] ||
+              rawItem.video?.origin_cover?.url_list?.[0] ||
+              rawItem.video?.dynamic_cover?.url_list?.[0] ||
+              "";
+
+            let nwmVideoUrl = rawItem.video?.play_addr?.url_list?.[0] || "";
+            if (nwmVideoUrl && nwmVideoUrl.startsWith("http://")) {
+              nwmVideoUrl = nwmVideoUrl.replace("http://", "https://");
+            }
+
+            let wmVideoUrl = rawItem.video?.download_addr?.url_list?.[0] || nwmVideoUrl;
+            if (wmVideoUrl && wmVideoUrl.startsWith("http://")) {
+              wmVideoUrl = wmVideoUrl.replace("http://", "https://");
+            }
+
+            const musicUrl = rawItem.music?.play_url?.url_list?.[0] || "";
+
+            let images: string[] = [];
+            if (rawItem.images && Array.isArray(rawItem.images)) {
+              images = rawItem.images.map((img: any) => img.url_list?.[0] || "").filter(Boolean);
+            } else if (rawItem.image_post_info?.images && Array.isArray(rawItem.image_post_info.images)) {
+              images = rawItem.image_post_info.images
+                .map((img: any) => img.display_image?.url_list?.[0] || img.url_list?.[0] || "")
+                .filter(Boolean);
+            }
+
+            const authorName = rawItem.author?.nickname || "Douyin Creator";
+            const authorAvatar =
+              rawItem.author?.avatar_thumb?.url_list?.[0] ||
+              rawItem.author?.avatar_medium?.url_list?.[0] ||
+              "";
+
+            const likes = rawItem.statistics?.digg_count || 0;
+            const comments = rawItem.statistics?.comment_count || 0;
+            const shares = rawItem.statistics?.share_count || 0;
+
+            if (nwmVideoUrl || images.length > 0) {
+              return {
+                title,
+                cover,
+                nwmVideoUrl: nwmVideoUrl || "",
+                wmVideoUrl: wmVideoUrl || "",
+                musicUrl: musicUrl || "",
+                author: {
+                  name: authorName,
+                  avatar: authorAvatar,
+                },
+                statistics: {
+                  likes,
+                  comments,
+                  shares,
+                },
+                images,
+              };
+            }
+          }
         }
-
-        if (nwmVideoUrl || images.length > 0) {
-          return {
-            title,
-            cover,
-            nwmVideoUrl: nwmVideoUrl || "",
-            wmVideoUrl: wmVideoUrl || "",
-            author: {
-              name: authorName,
-              avatar: authorAvatar
-            },
-            statistics: {
-              likes,
-              comments,
-              shares
-            },
-            images
-          };
-        }
+      } catch (err: any) {
+        console.warn(`Feed endpoint ${ep} failed:`, err.message);
       }
     }
-  } catch (err) {
-    console.warn("Strategy 1 (Public API) failed, trying Strategy 2...", err);
   }
 
-  // Attempt Strategy 2: Direct Scraper (HTML Parser via window._ROUTER_DATA)
+  // Strategy 2: Direct Scraper (HTML Parser via window._ROUTER_DATA)
   try {
-    const res = await fetch(url, {
-      method: 'GET',
+    const rawUrl = resolvedUrl || extractUrl(inputUrl);
+    if (!rawUrl) {
+      throw new Error("Không tìm thấy liên kết hợp lệ trong nội dung đã nhập.");
+    }
+
+    const res = await fetch(rawUrl, {
+      method: "GET",
       headers: {
-        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
       },
-      redirect: 'follow',
+      redirect: "follow",
     });
 
     if (!res.ok) {
-      throw new Error(`Đầu kết nối Douyin trả về lỗi trạng thái: ${res.status}`);
+      throw new Error(`Đầu kết nối Douyin trả về mã lỗi: ${res.status}`);
     }
 
     const htmlText = await res.text();
     const match = htmlText.match(/window\._ROUTER_DATA\s*=\s*([\s\S]*?);?\s*<\/script>/);
-    if (!match) {
-      throw new Error("Không tìm thấy dữ liệu video trong phản hồi từ Douyin.");
+    if (match) {
+      let rawJson = match[1].trim();
+      if (rawJson.endsWith(";")) {
+        rawJson = rawJson.slice(0, -1);
+      }
+
+      const data = JSON.parse(rawJson);
+      const videoKey = Object.keys(data.loaderData || {}).find(k => k.includes("(id)/page") || k.includes("video"));
+      if (videoKey && data.loaderData[videoKey]?.videoInfoRes?.item_list?.length > 0) {
+        const item = data.loaderData[videoKey].videoInfoRes.item_list[0];
+        const title = item.desc || "Video Douyin";
+        const cover = item.video?.cover?.url_list?.[0] || "";
+        const wmVideoUrl = item.video?.play_addr?.url_list?.[0] || "";
+        const nwmVideoUrl = wmVideoUrl ? wmVideoUrl.replace("/playwm/", "/play/") : "";
+        const musicUrl = item.music?.play_url?.url_list?.[0] || "";
+
+        let images: string[] = [];
+        if (item.images && Array.isArray(item.images)) {
+          images = item.images.map((img: any) => img.url_list?.[0] || "").filter(Boolean);
+        }
+
+        const authorName = item.author?.nickname || "Douyin Creator";
+        const authorAvatar = item.author?.avatar_thumb?.url_list?.[0] || "";
+
+        const likes = item.statistics?.digg_count || 0;
+        const comments = item.statistics?.comment_count || 0;
+        const shares = item.statistics?.share_count || 0;
+
+        return {
+          title,
+          cover,
+          nwmVideoUrl: nwmVideoUrl || "",
+          wmVideoUrl: wmVideoUrl || "",
+          musicUrl: musicUrl || "",
+          author: {
+            name: authorName,
+            avatar: authorAvatar,
+          },
+          statistics: {
+            likes,
+            comments,
+            shares,
+          },
+          images,
+        };
+      }
     }
-
-    let rawJson = match[1].trim();
-    if (rawJson.endsWith(";")) {
-      rawJson = rawJson.slice(0, -1);
-    }
-
-    const data = JSON.parse(rawJson);
-    const videoKey = Object.keys(data.loaderData || {}).find(k => k.includes("(id)/page"));
-    if (!videoKey) {
-      throw new Error("Không tìm thấy dữ liệu video trang đích.");
-    }
-
-    const videoData = data.loaderData[videoKey];
-    if (!videoData || !videoData.videoInfoRes || !videoData.videoInfoRes.item_list || videoData.videoInfoRes.item_list.length === 0) {
-      throw new Error("Dữ liệu thông tin video trống.");
-    }
-
-    const item = videoData.videoInfoRes.item_list[0];
-    const title = item.desc || "Video Douyin";
-    const cover = item.video?.cover?.url_list?.[0] || "";
-    const wmVideoUrl = item.video?.play_addr?.url_list?.[0] || "";
-    const nwmVideoUrl = wmVideoUrl ? wmVideoUrl.replace('/playwm/', '/play/') : "";
-
-    // Extract images if it is a slideshow
-    let images: string[] = [];
-    if (item.images && Array.isArray(item.images)) {
-      images = item.images.map((img: any) => img.url_list?.[0] || "").filter(Boolean);
-    }
-
-    const authorName = item.author?.nickname || "Douyin Creator";
-    const authorAvatar = item.author?.avatar_thumb?.url_list?.[0] || "";
-
-    const likes = item.statistics?.digg_count || 0;
-    const comments = item.statistics?.comment_count || 0;
-    const shares = item.statistics?.share_count || 0;
-
-    if (!nwmVideoUrl && images.length === 0) {
-      throw new Error("Không tìm thấy liên kết video hoặc hình ảnh hợp lệ.");
-    }
-
-    return {
-      title,
-      cover,
-      nwmVideoUrl: nwmVideoUrl || "",
-      wmVideoUrl: wmVideoUrl || "",
-      author: {
-        name: authorName,
-        avatar: authorAvatar
-      },
-      statistics: {
-        likes,
-        comments,
-        shares
-      },
-      images
-    };
   } catch (err: any) {
-    throw new Error(err.message || "Không thể tải thông tin video.");
+    console.warn("Direct HTML parser failed:", err.message);
   }
+
+  throw new Error("Không thể phân tích hoặc lấy dữ liệu video từ Douyin. Vui lòng kiểm tra lại liên kết.");
 }
 
 // Robust TikTok Video Parser
@@ -304,18 +370,28 @@ app.get("/api/download", async (req, res) => {
     }
 
     if (type === 'audio') {
-      if (process.env.VERCEL || !ffmpeg) {
-        return res.status(400).send("Tính năng tải nhạc MP3 không khả dụng trên môi trường Vercel Serverless. Vui lòng tải video về hoặc chạy dự án ở local để tải nhạc.");
-      }
+      const contentType = mediaRes.headers.get('content-type') || '';
+      const isDirectAudio = contentType.includes('audio') || url.includes('.mp3');
 
       // Set headers for MP3 download
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(cleanTitle)}.mp3"`);
       res.setHeader('Content-Type', 'audio/mpeg');
 
-      if (mediaRes.body) {
-        // Convert the Web ReadableStream to a Node.js Readable stream
-        const nodeStream = Readable.fromWeb(mediaRes.body as any);
+      if (!mediaRes.body) {
+        return res.status(500).send("Luồng tải âm thanh trống.");
+      }
 
+      if (isDirectAudio) {
+        // Direct audio streaming without needing FFmpeg
+        const nodeStream = Readable.fromWeb(mediaRes.body as any);
+        nodeStream.pipe(res);
+      } else {
+        if (process.env.VERCEL || !ffmpeg) {
+          return res.status(400).send("Tính năng trích xuất MP3 từ video không khả dụng trên môi trường Vercel Serverless. Vui lòng tải video về hoặc chạy dự án ở local để tải nhạc.");
+        }
+
+        // Convert the Web ReadableStream to a Node.js Readable stream using FFmpeg
+        const nodeStream = Readable.fromWeb(mediaRes.body as any);
         ffmpeg(nodeStream)
           .toFormat('mp3')
           .on('error', (err: any) => {
@@ -325,8 +401,6 @@ app.get("/api/download", async (req, res) => {
             }
           })
           .pipe(res, { end: true });
-      } else {
-        res.status(500).send("Luồng tải âm thanh trống.");
       }
     } else if (type === 'image') {
       const contentType = mediaRes.headers.get('content-type') || 'image/jpeg';
