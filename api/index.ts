@@ -335,6 +335,94 @@ app.post("/api/parse", async (req, res) => {
   }
 });
 
+// API Route: Video/Audio Streaming Proxy (supports HTTP 206 Partial Content & Range requests for HTML5 <video>)
+app.options("/api/stream", (_req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Range');
+  res.sendStatus(204);
+});
+
+app.get("/api/stream", async (req, res) => {
+  const { url } = req.query;
+  if (!url || typeof url !== 'string') {
+    return res.status(400).send("Đường dẫn không hợp lệ.");
+  }
+
+  try {
+    const isTikTok = url.includes("tiktok.com") || url.includes("musical.ly") || url.includes("tiktokv.com");
+    const referer = isTikTok ? "https://www.tiktok.com/" : "https://www.douyin.com/";
+
+    const headers: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+      'Referer': referer,
+      'Accept': '*/*',
+    };
+
+    if (req.headers.range) {
+      headers['Range'] = req.headers.range;
+    }
+
+    const upstreamRes = await fetch(url, {
+      method: "GET",
+      headers,
+    });
+
+    if (!upstreamRes.ok && upstreamRes.status !== 206) {
+      return res.status(upstreamRes.status).send(`Không thể tải video từ máy chủ gốc: ${upstreamRes.statusText}`);
+    }
+
+    res.status(upstreamRes.status);
+
+    const contentType = upstreamRes.headers.get('content-type') || 'video/mp4';
+    const contentLength = upstreamRes.headers.get('content-length');
+    const contentRange = upstreamRes.headers.get('content-range');
+    const acceptRanges = upstreamRes.headers.get('accept-ranges') || 'bytes';
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', acceptRanges);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Range');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    if (contentLength) {
+      res.setHeader('Content-Length', contentLength);
+    }
+    if (contentRange) {
+      res.setHeader('Content-Range', contentRange);
+    }
+
+    if (req.method === 'HEAD') {
+      return res.end();
+    }
+
+    if (!upstreamRes.body) {
+      return res.status(500).send("Luồng video trống.");
+    }
+
+    const nodeStream = Readable.fromWeb(upstreamRes.body as any);
+    nodeStream.on('error', (err: any) => {
+      if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+        console.warn("Stream pipe error:", err.message);
+      }
+    });
+
+    req.on('close', () => {
+      nodeStream.destroy();
+    });
+
+    nodeStream.pipe(res);
+  } catch (err: any) {
+    console.error("Lỗi khi stream video proxy:", err);
+    if (!res.headersSent) {
+      res.status(500).send(`Lỗi phát video: ${err.message}`);
+    }
+  }
+});
+
 // API Route: Direct Video/Audio Proxy Download
 app.get("/api/download", async (req, res) => {
   const { url, title, type } = req.query;
@@ -343,10 +431,13 @@ app.get("/api/download", async (req, res) => {
   }
 
   try {
+    const isTikTok = url.includes("tiktok.com") || url.includes("musical.ly") || url.includes("tiktokv.com");
+    const referer = isTikTok ? "https://www.tiktok.com/" : "https://www.douyin.com/";
+
     const mediaRes = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
-        'Referer': 'https://www.douyin.com/'
+        'Referer': referer
       }
     });
 

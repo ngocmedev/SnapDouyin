@@ -17,7 +17,11 @@ import {
   Share2,
   X,
   RefreshCw,
-  Music
+  Music,
+  Maximize2,
+  Eye,
+  Film,
+  Image as ImageIcon
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -55,6 +59,8 @@ export default function App() {
   const [copiedMain, setCopiedMain] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [selectedImages, setSelectedImages] = useState<number[]>([]);
+  const [activeMediaTab, setActiveMediaTab] = useState<'video' | 'cover'>('video');
+  const [videoLoadError, setVideoLoadError] = useState(false);
   const [dlProgress, setDlProgress] = useState<{
     active: boolean;
     title: string;
@@ -69,15 +75,17 @@ export default function App() {
     loadedBytes: 0
   });
 
-  // Reset selected images when new data is parsed
+  // Reset selected images and preview state when new data is parsed
   useEffect(() => {
     setSelectedImages([]);
+    setActiveMediaTab('video');
+    setVideoLoadError(false);
   }, [videoData]);
 
-  // Reset selected images when new video/slideshow data is loaded
-  useEffect(() => {
-    setSelectedImages([]);
-  }, [videoData]);
+  // Helper for proxy stream URL
+  const getStreamUrl = (url: string) => {
+    return `/api/stream?url=${encodeURIComponent(url)}`;
+  };
 
   // Load download history from localStorage
   useEffect(() => {
@@ -590,29 +598,154 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                /* Cover & Live Preview Button (Video Mode) */
-                <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 group shadow-sm border border-slate-100">
-                  <img
-                    src={videoData.cover}
-                    alt="Video Cover"
-                    className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-500"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                /* Video Demo & Cover HD Section */
+                <div className="space-y-3" id="video_demo_section">
+                  {/* Tab Selector & Quality Indicator */}
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => setActiveMediaTab('video')}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          activeMediaTab === 'video'
+                            ? 'bg-white text-rose-600 shadow-sm'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                        id="tab_demo_video"
+                      >
+                        <Film className="w-3.5 h-3.5" />
+                        <span>Demo Video</span>
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                      </button>
 
-                  {/* Live Preview Overlay Button */}
-                  <button
-                    onClick={() => setIsPreviewOpen(true)}
-                    className="absolute inset-0 flex items-center justify-center group/play transition-all"
-                    aria-label="Xem trước video"
-                  >
-                    <span className="p-4 bg-white/95 hover:bg-white text-rose-500 rounded-full shadow-lg transform group-hover/play:scale-110 transition-all flex items-center justify-center">
-                      <Play className="w-6 h-6 fill-rose-500" />
-                    </span>
-                    <span className="absolute bottom-3 left-3.5 text-xs text-white font-medium bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-lg">
-                      Chạm để xem thử video
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveMediaTab('cover')}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          activeMediaTab === 'cover'
+                            ? 'bg-white text-slate-800 shadow-sm'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                        id="tab_cover_hd"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Ảnh bìa HD</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100/60">
+                        <Sparkles className="w-3 h-3 text-emerald-500" />
+                        Không logo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewOpen(true)}
+                        className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-transparent hover:border-rose-100"
+                        title="Xem phóng to toàn màn hình"
+                        id="btn_open_theater"
+                      >
+                        <Maximize2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Active Tab View */}
+                  {activeMediaTab === 'video' ? (
+                    <div className="relative rounded-2xl overflow-hidden bg-slate-950 shadow-md border border-slate-200/80 group flex flex-col items-center">
+                      {/* Top Overlay Badge */}
+                      <div className="absolute top-3 left-3 z-10 pointer-events-none flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full text-white text-[11px] font-medium border border-white/10 shadow-sm">
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                        <span>Xem thử trực tiếp (Demo)</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewOpen(true)}
+                        className="absolute top-3 right-3 z-10 p-1.5 bg-black/60 hover:bg-black/80 text-white rounded-xl backdrop-blur-md transition-colors border border-white/10"
+                        title="Phóng to rạp chiếu"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* Video Player */}
+                      <div className="w-full flex items-center justify-center bg-black min-h-[300px] max-h-[460px] md:max-h-[500px]">
+                        <video
+                          key={videoData.nwmVideoUrl}
+                          src={getStreamUrl(videoData.nwmVideoUrl)}
+                          poster={videoData.cover}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          onError={() => setVideoLoadError(true)}
+                          onPlay={() => setVideoLoadError(false)}
+                          className="w-full h-full max-h-[460px] md:max-h-[500px] object-contain"
+                          id="demo_video_player"
+                        >
+                          Trình duyệt không hỗ trợ phát thẻ video.
+                        </video>
+                      </div>
+
+                      {/* Error fallback message if upstream blocks */}
+                      {videoLoadError && (
+                        <div className="w-full bg-amber-500/10 border-t border-amber-500/20 px-3.5 py-2 flex items-center justify-between text-[11px] text-amber-200">
+                          <span>Không thể phát stream trực tiếp từ máy chủ nguồn. Bạn vẫn có thể tải video về máy bình thường!</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVideoLoadError(false);
+                              const v = document.getElementById("demo_video_player") as HTMLVideoElement;
+                              if (v) v.load();
+                            }}
+                            className="text-white bg-amber-600/80 hover:bg-amber-600 px-2 py-0.5 rounded text-[10px] ml-2 shrink-0 font-medium"
+                          >
+                            Thử lại
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Bottom Player Footer Info */}
+                      <div className="w-full bg-slate-900/95 backdrop-blur-sm px-3.5 py-2.5 flex items-center justify-between text-[11px] text-slate-300 border-t border-white/10">
+                        <span className="flex items-center gap-1.5 text-slate-400">
+                          <Eye className="w-3.5 h-3.5 text-rose-400" />
+                          Bản demo video HD không watermark
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsPreviewOpen(true)}
+                          className="text-rose-400 hover:text-rose-300 font-semibold inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Maximize2 className="w-3 h-3" />
+                          Phóng to
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Cover HD View */
+                    <div className="relative rounded-2xl overflow-hidden bg-slate-900 shadow-sm border border-slate-100 aspect-video group">
+                      <img
+                        src={videoData.cover}
+                        alt="Ảnh bìa video"
+                        className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex flex-col justify-end p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-white drop-shadow">
+                            Ảnh bìa gốc (HD)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => triggerDownload(videoData.cover, `${videoData.title}_cover`, 'image')}
+                            className="px-3.5 py-1.5 bg-white hover:bg-rose-50 text-rose-600 text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Tải ảnh bìa
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -634,6 +767,27 @@ export default function App() {
                   <span className="text-[10px] text-slate-400">Chia sẻ</span>
                 </div>
               </div>
+
+              {/* Optional Audio Soundtrack Demo Preview */}
+              {videoData.musicUrl && (
+                <div className="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <Music className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-700 truncate">Nghe thử nhạc nền MP3</p>
+                      <p className="text-[10px] text-emerald-600 font-medium">Âm thanh gốc của video</p>
+                    </div>
+                  </div>
+                  <audio
+                    src={getStreamUrl(videoData.musicUrl)}
+                    controls
+                    className="h-8 max-w-[140px] sm:max-w-[180px]"
+                    preload="none"
+                  />
+                </div>
+              )}
 
               {/* Action Buttons for download */}
               <div className="space-y-2.5 pt-1">
@@ -718,42 +872,61 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+              className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4"
               onClick={() => setIsPreviewOpen(false)}
             >
               <motion.div
-                initial={{ scale: 0.95 }}
-                animate={{ scale: 1 }}
-                exit={{ scale: 0.95 }}
-                className="bg-slate-900 rounded-3xl w-full max-w-sm max-h-[80vh] overflow-hidden flex flex-col relative"
+                initial={{ scale: 0.95, y: 15 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 15 }}
+                className="bg-slate-900 rounded-3xl w-full max-w-md max-h-[92vh] overflow-hidden flex flex-col relative shadow-2xl border border-white/10"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Modal Header */}
-                <div className="absolute top-4 right-4 z-10">
+                <div className="p-3.5 bg-slate-950/80 backdrop-blur-md flex items-center justify-between border-b border-white/10">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">
+                      Demo Video Không Watermark
+                    </span>
+                  </div>
                   <button
                     onClick={() => setIsPreviewOpen(false)}
-                    className="p-2 bg-black/60 text-white hover:bg-black/80 rounded-full transition-colors backdrop-blur-md"
+                    className="p-1.5 bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors"
+                    aria-label="Đóng"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
 
                 {/* Native Video Player */}
-                <div className="flex-1 overflow-hidden bg-black flex items-center justify-center min-h-[50vh]">
+                <div className="flex-1 overflow-hidden bg-black flex items-center justify-center min-h-[48vh] max-h-[65vh]">
                   <video
-                    src={videoData.nwmVideoUrl}
-                    className="max-h-[70vh] w-full"
+                    src={getStreamUrl(videoData.nwmVideoUrl)}
+                    poster={videoData.cover}
+                    className="max-h-[65vh] w-full object-contain"
                     controls
                     autoPlay
                     playsInline
-                    referrerPolicy="no-referrer"
                   />
                 </div>
 
-                {/* Modal Title Footer */}
-                <div className="p-4 bg-slate-950 text-white">
-                  <p className="text-xs font-bold text-rose-500 mb-1">@{videoData.author.name}</p>
-                  <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">{videoData.title}</p>
+                {/* Modal Title & Quick Download Footer */}
+                <div className="p-4 bg-slate-950 text-white border-t border-white/10 space-y-3">
+                  <div>
+                    <p className="text-xs font-bold text-rose-400 mb-0.5 truncate">@{videoData.author.name}</p>
+                    <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">{videoData.title}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setIsPreviewOpen(false);
+                      triggerDownload(videoData.nwmVideoUrl, videoData.title, 'video');
+                    }}
+                    className="w-full py-3 px-4 bg-rose-500 hover:bg-rose-600 text-white font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-rose-900/40 active:scale-[0.98]"
+                  >
+                    <Download className="w-4 h-4" />
+                    Tải video này về máy ngay (HD)
+                  </button>
                 </div>
               </motion.div>
             </motion.div>
@@ -886,13 +1059,34 @@ export default function App() {
                 exit={{ scale: 0.95, y: 10 }}
                 className="bg-white rounded-3xl p-6 shadow-xl border border-slate-100 max-w-sm w-full space-y-4 text-center animate-in fade-in-50 zoom-in-95 duration-200"
               >
-                <div className="relative inline-flex items-center justify-center p-3.5 bg-rose-50 text-rose-500 rounded-2xl">
-                  {dlProgress.type === 'audio' ? (
-                    <Music className="w-7 h-7 animate-pulse" />
-                  ) : dlProgress.type === 'image' ? (
-                    <Download className="w-7 h-7 animate-bounce" />
+                {/* Media Preview Thumbnail / Animation */}
+                <div className="relative mx-auto w-16 h-16 rounded-2xl overflow-hidden bg-rose-50 flex items-center justify-center border border-rose-100 shadow-inner">
+                  {videoData?.cover ? (
+                    <>
+                      <img
+                        src={videoData.cover}
+                        alt="Preview"
+                        className="w-full h-full object-cover opacity-80"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                        {dlProgress.type === 'audio' ? (
+                          <Music className="w-6 h-6 text-white animate-pulse" />
+                        ) : dlProgress.type === 'image' ? (
+                          <Download className="w-6 h-6 text-white animate-bounce" />
+                        ) : (
+                          <Video className="w-6 h-6 text-white animate-pulse" />
+                        )}
+                      </div>
+                    </>
                   ) : (
-                    <Video className="w-7 h-7 animate-pulse" />
+                    dlProgress.type === 'audio' ? (
+                      <Music className="w-7 h-7 text-rose-500 animate-pulse" />
+                    ) : dlProgress.type === 'image' ? (
+                      <Download className="w-7 h-7 text-rose-500 animate-bounce" />
+                    ) : (
+                      <Video className="w-7 h-7 text-rose-500 animate-pulse" />
+                    )
                   )}
                 </div>
 
