@@ -49,6 +49,15 @@ interface DouyinVideoData {
   originalUrl?: string;
 }
 
+// Download history auto-expires after 2 days (Douyin media links also expire after a while)
+const HISTORY_KEY = "douyin_download_history";
+const HISTORY_TTL_MS = 2 * 24 * 60 * 60 * 1000;
+
+const filterExpired = (items: DouyinVideoData[]) => {
+  const now = Date.now();
+  return items.filter(item => item.timestamp && now - item.timestamp < HISTORY_TTL_MS);
+};
+
 export default function App() {
   const [inputUrl, setInputUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -87,16 +96,35 @@ export default function App() {
     return `/api/stream?url=${encodeURIComponent(url)}`;
   };
 
-  // Load download history from localStorage
+  // Load download history from localStorage (drop entries older than HISTORY_TTL_MS)
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("douyin_download_history");
-      if (saved) {
-        setHistory(JSON.parse(saved));
+    const purgeExpired = () => {
+      try {
+        const saved = localStorage.getItem(HISTORY_KEY);
+        if (!saved) {
+          setHistory([]);
+          return;
+        }
+        const parsed: DouyinVideoData[] = JSON.parse(saved);
+        const valid = filterExpired(parsed);
+        if (valid.length !== parsed.length) {
+          if (valid.length > 0) {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(valid));
+          } else {
+            localStorage.removeItem(HISTORY_KEY);
+          }
+        }
+        setHistory(valid);
+      } catch (e) {
+        console.error("Failed to load history:", e);
+        localStorage.removeItem(HISTORY_KEY);
       }
-    } catch (e) {
-      console.error("Failed to load history:", e);
-    }
+    };
+
+    purgeExpired();
+    // Re-check every hour in case the tab stays open for a long time
+    const timer = setInterval(purgeExpired, 60 * 60 * 1000);
+    return () => clearInterval(timer);
   }, []);
 
   // Save download history to localStorage
@@ -109,13 +137,13 @@ export default function App() {
       };
 
       // Remove duplicate if exists (by original URL or title)
-      const filtered = history.filter(
+      const filtered = filterExpired(history).filter(
         item => item.originalUrl !== originalUrl && item.title !== data.title
       );
 
       const newHistory = [itemToSave, ...filtered].slice(0, 10); // Keep last 10 entries
       setHistory(newHistory);
-      localStorage.setItem("douyin_download_history", JSON.stringify(newHistory));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory));
     } catch (e) {
       console.error("Failed to save history:", e);
     }
@@ -127,7 +155,7 @@ export default function App() {
     try {
       const newHistory = history.filter((_, i) => i !== index);
       setHistory(newHistory);
-      localStorage.setItem("douyin_download_history", JSON.stringify(newHistory));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory));
     } catch (err) {
       console.error(err);
     }
@@ -136,7 +164,7 @@ export default function App() {
   // Clear all history
   const clearHistory = () => {
     setHistory([]);
-    localStorage.removeItem("douyin_download_history");
+    localStorage.removeItem(HISTORY_KEY);
   };
 
   // Handle parse request

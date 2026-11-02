@@ -58,7 +58,7 @@ async function extractDouyinItemId(inputUrl: string): Promise<{ itemId: string |
 
   // Extract numeric ID from patterns: /video/123, /note/123, modal_id=123, aweme_id=123, or 18-21 digit sequences
   const idMatch =
-    targetUrl.match(/\/(?:video|note)\/(\d+)/) ||
+    targetUrl.match(/\/(?:video|note|slides)\/(\d+)/) ||
     targetUrl.match(/[?&](?:modal_id|aweme_id|item_id)=(\d+)/) ||
     targetUrl.match(/(\d{18,21})/);
 
@@ -66,11 +66,82 @@ async function extractDouyinItemId(inputUrl: string): Promise<{ itemId: string |
   return { itemId, resolvedUrl: targetUrl };
 }
 
+const toHttps = (u: string) => (u && u.startsWith("http://") ? u.replace("http://", "https://") : u || "");
+
+// Normalize a raw aweme object (from slidesinfo / reflow APIs) into our response shape
+function normalizeAweme(item: any) {
+  const images: string[] = Array.isArray(item.images)
+    ? item.images
+        .map((img: any) => {
+          const list: string[] = img.url_list || [];
+          // Prefer jpeg variant (better compatibility), fallback to first url (webp)
+          return list.find((u) => u.includes(".jpeg") || u.includes(".jpg")) || list[0] || "";
+        })
+        .filter(Boolean)
+    : [];
+
+  let nwmVideoUrl = "";
+  let wmVideoUrl = "";
+  if (images.length === 0) {
+    const uri: string = item.video?.play_addr?.uri || "";
+    wmVideoUrl = toHttps(item.video?.play_addr?.url_list?.[0] || "");
+    nwmVideoUrl =
+      uri && !uri.startsWith("http")
+        ? `https://aweme.snssdk.com/aweme/v1/play/?video_id=${uri}&ratio=1080p&line=0`
+        : wmVideoUrl.replace("/playwm/", "/play/");
+  }
+
+  return {
+    title: item.desc || "Video Douyin",
+    cover:
+      item.video?.origin_cover?.url_list?.[0] ||
+      item.video?.cover?.url_list?.[0] ||
+      images[0] ||
+      "",
+    nwmVideoUrl,
+    wmVideoUrl,
+    musicUrl: item.music?.play_url?.url_list?.[0] || "",
+    author: {
+      name: item.author?.nickname || "Douyin Creator",
+      avatar: item.author?.avatar_thumb?.url_list?.[0] || item.author?.avatar_medium?.url_list?.[0] || "",
+    },
+    statistics: {
+      likes: item.statistics?.digg_count || 0,
+      comments: item.statistics?.comment_count || 0,
+      shares: item.statistics?.share_count || 0,
+    },
+    images,
+  };
+}
+
 // Robust Douyin Video Parser
 async function parseDouyinVideo(inputUrl: string) {
   const { itemId, resolvedUrl } = await extractDouyinItemId(inputUrl);
 
   if (itemId) {
+    // Strategy 0: iesdouyin slidesinfo API (works for both image/slide posts and regular videos)
+    try {
+      const ep = `https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/?reflow_source=reflow_page&web_id=7000000000000000000&device_id=7000000000000000000&aweme_ids=%5B${itemId}%5D&request_source=200`;
+      const res = await fetch(ep, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
+          "Referer": "https://www.iesdouyin.com/",
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const item = (data?.aweme_details || []).find((it: any) => String(it.aweme_id) === String(itemId));
+        if (item) {
+          const result = normalizeAweme(item);
+          if (result.nwmVideoUrl || result.images.length > 0) {
+            return result;
+          }
+        }
+      }
+    } catch (err: any) {
+      console.warn("slidesinfo API failed:", err.message);
+    }
+
     // Strategy 1: Multi-endpoint Official Feed API (fastest, cleanest 1080p stream without watermark)
     const endpoints = [
       `https://api5-core-c-lf.amemv.com/aweme/v1/feed/?aweme_id=${itemId}`,
@@ -90,7 +161,9 @@ async function parseDouyinVideo(inputUrl: string) {
         if (!res.ok) continue;
         const data = await res.json();
         if (data && data.aweme_list && data.aweme_list.length > 0) {
-          const rawItem = data.aweme_list.find((it: any) => it.aweme_id === itemId) || data.aweme_list[0];
+          // IMPORTANT: feed endpoint may ignore aweme_id and return recommended (random) videos.
+          // Only accept the item that exactly matches the requested id.
+          const rawItem = data.aweme_list.find((it: any) => String(it.aweme_id) === String(itemId));
           if (rawItem) {
             const title = rawItem.desc || "Video Douyin";
             const cover =
@@ -159,7 +232,10 @@ async function parseDouyinVideo(inputUrl: string) {
 
   // Strategy 2: Direct Scraper (HTML Parser via window._ROUTER_DATA)
   try {
-    const rawUrl = resolvedUrl || extractUrl(inputUrl);
+    // Prefer the iesdouyin share page (contains window._ROUTER_DATA) when we know the item id
+    const rawUrl = itemId
+      ? `https://www.iesdouyin.com/share/video/${itemId}/`
+      : resolvedUrl || extractUrl(inputUrl);
     if (!rawUrl) {
       throw new Error("Không tìm thấy liên kết hợp lệ trong nội dung đã nhập.");
     }
@@ -186,12 +262,21 @@ async function parseDouyinVideo(inputUrl: string) {
 
       const data = JSON.parse(rawJson);
       const videoKey = Object.keys(data.loaderData || {}).find(k => k.includes("(id)/page") || k.includes("video"));
-      if (videoKey && data.loaderData[videoKey]?.videoInfoRes?.item_list?.length > 0) {
-        const item = data.loaderData[videoKey].videoInfoRes.item_list[0];
+      const itemList = videoKey ? data.loaderData[videoKey]?.videoInfoRes?.item_list || [] : [];
+      const item = itemId
+        ? itemList.find((it: any) => String(it.aweme_id) === String(itemId))
+        : itemList[0];
+      if (item) {
         const title = item.desc || "Video Douyin";
         const cover = item.video?.cover?.url_list?.[0] || "";
-        const wmVideoUrl = item.video?.play_addr?.url_list?.[0] || "";
-        const nwmVideoUrl = wmVideoUrl ? wmVideoUrl.replace("/playwm/", "/play/") : "";
+        let wmVideoUrl = item.video?.play_addr?.url_list?.[0] || "";
+        if (wmVideoUrl.startsWith("http://")) {
+          wmVideoUrl = wmVideoUrl.replace("http://", "https://");
+        }
+        const videoUri = item.video?.play_addr?.uri || "";
+        const nwmVideoUrl = videoUri && !videoUri.startsWith("http")
+          ? `https://aweme.snssdk.com/aweme/v1/play/?video_id=${videoUri}&ratio=1080p&line=0`
+          : wmVideoUrl.replace("/playwm/", "/play/");
         const musicUrl = item.music?.play_url?.url_list?.[0] || "";
 
         let images: string[] = [];
