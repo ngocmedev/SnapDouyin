@@ -859,7 +859,7 @@ export default function App() {
                 <div className="grid grid-cols-2 gap-2.5">
                   {/* COPY DOWNLOAD LINK */}
                   <button
-                    onClick={() => copyToClipboard(videoData.nwmVideoUrl, true)}
+                    onClick={() => copyToClipboard(videoData.nwmVideoUrl || videoData.images?.[0] || videoData.musicUrl || "", true)}
                     className="py-3 px-4 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium text-xs rounded-xl transition-colors border border-slate-100 flex items-center justify-center gap-1.5"
                     id="btn_copy_link"
                   >
@@ -1035,7 +1035,7 @@ export default function App() {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        copyToClipboard(item.nwmVideoUrl, false, idx);
+                        copyToClipboard(item.nwmVideoUrl || item.images?.[0] || item.musicUrl || "", false, idx);
                       }}
                       className="p-1 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-100 transition-colors flex items-center"
                       title="Copy link"
